@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buscaminas Billar</title>
+<style>
+  :root { --pano:#12764a; --pano-oscuro:#0a4a2e; --madera:#6b3a1a; --oro:#e8c56a; --celda:34px; }
+  * { box-sizing: border-box; }
+  body {
+    margin:0; min-height:100vh; padding:16px;
+    display:flex; flex-direction:column; align-items:center; gap:14px;
+    font-family:"Trebuchet MS", system-ui, sans-serif; color:#f5ead2;
+    background:radial-gradient(circle at 50% 0, #3a2a1f, #110c09 75%);
+  }
+  h1 { margin:0; color:var(--oro); letter-spacing:2px; text-align:center; text-shadow:0 3px 0 #000; }
+  .barra { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; align-items:center; }
+  button.control, select {
+    font:inherit; padding:8px 14px; border-radius:20px; cursor:pointer;
+    border:1px solid var(--oro); background:#2a1b10; color:#f5ead2;
+  }
+  button.control[aria-pressed="true"] { background:var(--oro); color:#201408; }
+  .marcador { padding:8px 14px; border-radius:8px; background:#000; color:#ffd76a; font-family:Consolas, monospace; }
+  #estado { min-height:1.4em; margin:0; font-weight:bold; text-align:center; }
+  .mesa {
+    position:relative; max-width:100%; padding:20px; border-radius:26px;
+    background:linear-gradient(135deg, #8a4f26, var(--madera) 45%, #3f200d);
+    box-shadow:0 18px 40px #000a, inset 0 0 0 3px #00000055;
+  }
+  .tronera { position:absolute; width:30px; height:30px; border-radius:50%; background:#050505; box-shadow:0 0 0 3px #b99a55; }
+  .t1 { top:4px; left:4px; }  .t2 { top:4px; left:calc(50% - 15px); }  .t3 { top:4px; right:4px; }
+  .t4 { bottom:4px; left:4px; }  .t5 { bottom:4px; left:calc(50% - 15px); }  .t6 { bottom:4px; right:4px; }
+  .desplaza { overflow:auto; max-width:100%; padding:8px; border-radius:8px; background:var(--pano-oscuro); }
+  #tablero { display:grid; gap:2px; width:max-content; margin:auto; }
+  .celda {
+    width:var(--celda); height:var(--celda); padding:0; border:0; border-radius:6px;
+    display:grid; place-items:center; cursor:pointer; user-select:none; -webkit-touch-callout:none;
+    touch-action:manipulation; font:inherit;
+    background:linear-gradient(145deg, #1c9560, var(--pano));
+    box-shadow:inset 0 2px 0 #ffffff30, inset 0 -3px 0 #00000045;
+  }
+  .celda:hover { filter:brightness(1.15); }
+  .celda:focus-visible { outline:3px solid #fff; outline-offset:-3px; }
+  .celda.abierta { background:#0d5937; box-shadow:inset 0 2px 5px #0008; cursor:default; }
+  .celda.explotada { background:#b3261e; }
+  .celda.error { background:#8a5a00; }
+  .bola {
+    --c:#111; width:82%; height:82%; border-radius:50%; display:grid; place-items:center;
+    background:radial-gradient(circle at 32% 28%, #ffffffcc 0 6%, transparent 24%),
+               radial-gradient(circle at 50% 50%, transparent 55%, #0007), var(--c);
+    box-shadow:0 2px 3px #0009;
+  }
+  .bola span {
+    width:58%; height:58%; border-radius:50%; background:#fffdf3; color:#111;
+    display:grid; place-items:center; font-size:calc(var(--celda) * .38); font-weight:bold; line-height:1;
+  }
+  .rodar { animation:rodar .25s ease-out; }
+  @keyframes rodar { from { transform:scale(.3) rotate(-180deg); } }
+  /* Marca: triángulo de billar */
+  .triangulo { width:70%; height:62%; background:var(--oro); clip-path:polygon(50% 0,100% 100%,0 100%); position:relative; }
+  .triangulo::after { content:""; position:absolute; inset:32% 28% 14%; background:#a8321f; clip-path:polygon(50% 0,100% 100%,0 100%); }
+  .ayuda { max-width:520px; margin:0; text-align:center; font-size:.9rem; opacity:.85; line-height:1.5; }
+  @media (prefers-reduced-motion: reduce) { .rodar { animation:none; } }
+  @media (max-width:480px) { :root { --celda:30px; } body { padding:16px 16px 24px; } }
+</style>
+</head>
+<body>
+  <h1>🎱 Buscaminas Billar</h1>
+
+  <div class="barra">
+    <select id="nivel" aria-label="Dificultad">
+      <option value="facil">Fácil (9×9)</option>
+      <option value="medio">Medio (16×16)</option>
+      <option value="dificil">Difícil (30×16)</option>
+    </select>
+    <button class="control" id="nuevo">Nueva partida</button>
+    <button class="control" id="modo" aria-pressed="false">Modo marcar</button>
+  </div>
+
+  <div class="barra">
+    <div class="marcador">Bolas 8: <span id="restantes">0</span></div>
+    <div class="marcador">Tiempo: <span id="tiempo">0</span> s</div>
+    <div class="marcador">Récord: <span id="record">—</span></div>
+  </div>
+
+  <p id="estado" aria-live="polite"></p>
+
+  <div class="mesa">
+    <i class="tronera t1"></i><i class="tronera t2"></i><i class="tronera t3"></i>
+    <i class="tronera t4"></i><i class="tronera t5"></i><i class="tronera t6"></i>
+    <div class="desplaza"><div id="tablero"></div></div>
+  </div>
+
+  <p class="ayuda">
+    Despeja el paño sin tocar ninguna <b>bola 8</b>. Cada bola numerada indica cuántas bolas 8 la rodean.<br>
+    Clic: abrir · Clic derecho o mantener pulsado: poner triángulo · Clic en una bola numerada con sus triángulos puestos: abrir vecinas.<br>
+    Teclado: flechas para moverte, Enter para abrir, F para marcar.
+  </p>
+
+<script>
+const NIVELES = {
+  facil:   { cols: 9,  filas: 9,  minas: 10 },
+  medio:   { cols: 16, filas: 16, minas: 40 },
+  dificil: { cols: 30, filas: 16, minas: 99 }
+};
+const COLORES = ["", "#f2b705", "#1650b0", "#c62828", "#6a2c91", "#e8710a", "#12853f", "#7b1f2b", "#555"];
+
+const $ = id => document.getElementById(id);
+const tablero = $("tablero");
+let cfg, celdas, iniciado, terminado, abiertas, marcas, segundos, reloj, modoMarcar = false;
+
+function nuevaPartida() {
+  clearInterval(reloj);
+  cfg = NIVELES[$("nivel").value];
+  iniciado = terminado = false;
+  abiertas = marcas = segundos = 0;
+  tablero.style.gridTemplateColumns = `repeat(${cfg.cols}, var(--celda))`;
+  tablero.textContent = "";
+  celdas = Array.from({ length: cfg.cols * cfg.filas }, (_, i) => {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "celda";
+    el.dataset.i = i;
+    el.tabIndex = i === 0 ? 0 : -1;
+    tablero.appendChild(el);
+    const c = { el, mina: false, abierta: false, marcada: false, n: 0 };
+    etiquetar(c, i, "cerrada");
+    return c;
+  });
+  $("tiempo").textContent = 0;
+  $("estado").textContent = "¡Tira la primera bola!";
+  mostrarRecord();
+  actualizarContador();
+}
+
+function etiquetar(c, i, texto) {
+  c.el.setAttribute("aria-label", `Fila ${Math.floor(i / cfg.cols) + 1}, columna ${i % cfg.cols + 1}: ${texto}`);
+}
+
+function vecinas(i) {
+  const x = i % cfg.cols, y = Math.floor(i / cfg.cols), r = [];
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -1; dx <= 1; dx++) {
+      const a = x + dx, b = y + dy;
+      if ((dx || dy) && a >= 0 && a < cfg.cols && b >= 0 && b < cfg.filas) r.push(b * cfg.cols + a);
+    }
+  return r;
+}
+
+// Las minas se colocan tras la primera jugada, que siempre abre una zona segura.
+function colocarMinas(primera) {
+  const seguras = new Set([primera, ...vecinas(primera)]);
+  const libres = celdas.map((_, i) => i).filter(i => !seguras.has(i));
+  for (let k = 0; k < cfg.minas; k++) {
+    const j = k + Math.floor(Math.random() * (libres.length - k));
+    [libres[k], libres[j]] = [libres[j], libres[k]];
+    celdas[libres[k]].mina = true;
+  }
+  celdas.forEach((c, i) => c.n = vecinas(i).filter(v => celdas[v].mina).length);
+  iniciado = true;
+  reloj = setInterval(() => $("tiempo").textContent = ++segundos, 1000);
+  $("estado").textContent = "Partida en juego";
+}
+
+function bola(texto, color) {
+  return `<span class="bola rodar" style="--c:${color}"><span>${texto}</span></span>`;
+}
+
+function pulsar(i) {
+  if (terminado) return;
+  const c = celdas[i];
+  if (c.abierta) return abrirVecinas(i);
+  if (modoMarcar) return marcar(i);
+  if (c.marcada) return;
+  if (!iniciado) colocarMinas(i);
+  abrir([i]);
+}
+
+function abrirVecinas(i) {
+  const c = celdas[i], v = vecinas(i);
+  if (c.n && v.filter(j => celdas[j].marcada).length === c.n) abrir(v);
+}
+
+function abrir(inicio) {
+  const pila = [...inicio];
+  const falladas = [];
+  while (pila.length) {
+    const i = pila.pop(), c = celdas[i];
+    if (c.abierta || c.marcada) continue;
+    if (c.mina) { falladas.push(i); continue; }
+    c.abierta = true;
+    abiertas++;
+    c.el.classList.add("abierta");
+    c.el.innerHTML = c.n ? bola(c.n, COLORES[c.n]) : "";
+    etiquetar(c, i, c.n ? `${c.n} bolas 8 cerca` : "vacía");
+    if (!c.n) pila.push(...vecinas(i));
+  }
+  if (falladas.length) perder(falladas);
+  else if (abiertas === celdas.length - cfg.minas) ganar();
+}
+
+function marcar(i) {
+  const c = celdas[i];
+  if (terminado || c.abierta) return;
+  c.marcada = !c.marcada;
+  marcas += c.marcada ? 1 : -1;
+  c.el.innerHTML = c.marcada ? '<span class="triangulo"></span>' : "";
+  etiquetar(c, i, c.marcada ? "marcada" : "cerrada");
+  actualizarContador();
+}
+
+function actualizarContador() { $("restantes").textContent = cfg.minas - marcas; }
+
+function terminar() { terminado = true; clearInterval(reloj); }
+
+function perder(falladas) {
+  terminar();
+  celdas.forEach((c, i) => {
+    if (c.mina && !c.marcada) {
+      c.el.classList.add("abierta");
+      c.el.innerHTML = bola(8, "#111");
+      etiquetar(c, i, "bola 8");
+    } else if (!c.mina && c.marcada) {
+      c.el.classList.add("error");
+      etiquetar(c, i, "triángulo equivocado");
+    }
+  });
+  falladas.forEach(i => celdas[i].el.classList.add("explotada"));
+  $("estado").textContent = "💥 ¡Metiste la bola 8! Fin de la partida.";
+}
+
+function ganar() {
+  terminar();
+  celdas.forEach((c, i) => { if (c.mina && !c.marcada) marcar_final(c, i); });
+  marcas = cfg.minas;
+  actualizarContador();
+  const mejor = leerRecord();
+  const nuevo = mejor === null || segundos < mejor;
+  if (nuevo) { try { localStorage.setItem(clave(), segundos); } catch {} }
+  mostrarRecord(nuevo ? segundos : mejor);
+  $("estado").textContent = `🏆 ¡Mesa limpia en ${segundos} s!${nuevo ? " Nuevo récord." : ""}`;
+}
+
+function marcar_final(c, i) {
+  c.marcada = true;
+  c.el.innerHTML = '<span class="triangulo"></span>';
+  etiquetar(c, i, "marcada");
+}
+
+const clave = () => "buscaminas-billar-" + $("nivel").value;
+function leerRecord() {
+  try { const v = localStorage.getItem(clave()); return v === null ? null : Number(v); }
+  catch { return null; }
+}
+function mostrarRecord(v = leerRecord()) { $("record").textContent = v === null ? "—" : v + " s"; }
+
+// Ratón, pantalla táctil y teclado
+let temporizador, pulsacionLarga = false, tactil = false, origen;
+const indice = e => { const el = e.target.closest(".celda"); return el ? Number(el.dataset.i) : null; };
+
+tablero.addEventListener("pointerdown", e => {
+  pulsacionLarga = false;
+  tactil = e.pointerType !== "mouse";
+  const i = indice(e);
+  if (!tactil || i === null) return;
+  origen = { x: e.clientX, y: e.clientY };
+  temporizador = setTimeout(() => {
+    pulsacionLarga = true;
+    marcar(i);
+    navigator.vibrate?.(40);
+  }, 450);
+});
+const cancelar = () => clearTimeout(temporizador);
+tablero.addEventListener("pointerup", cancelar);
+tablero.addEventListener("pointercancel", cancelar);
+tablero.addEventListener("pointermove", e => {
+  if (origen && Math.hypot(e.clientX - origen.x, e.clientY - origen.y) > 10) cancelar();
+});
+
+tablero.addEventListener("click", e => {
+  const i = indice(e);
+  if (i === null) return;
+  if (pulsacionLarga) { pulsacionLarga = false; return; }
+  enfocar(i);
+  pulsar(i);
+});
+tablero.addEventListener("contextmenu", e => {
+  e.preventDefault();
+  const i = indice(e);
+  if (i !== null && !tactil) marcar(i);
+});
+tablero.addEventListener("keydown", e => {
+  tactil = false;
+  pulsacionLarga = false;
+  const i = indice(e);
+  if (i === null) return;
+  if (e.key.toLowerCase() === "f") return marcar(i);
+  const x = i % cfg.cols, y = Math.floor(i / cfg.cols);
+  const destino = {
+    ArrowLeft:  x > 0 ? i - 1 : i,
+    ArrowRight: x < cfg.cols - 1 ? i + 1 : i,
+    ArrowUp:    y > 0 ? i - cfg.cols : i,
+    ArrowDown:  y < cfg.filas - 1 ? i + cfg.cols : i
+  }[e.key];
+  if (destino !== undefined) { e.preventDefault(); enfocar(destino); }
+});
+
+function enfocar(i) {
+  const anterior = tablero.querySelector('[tabindex="0"]');
+  if (anterior) anterior.tabIndex = -1;
+  celdas[i].el.tabIndex = 0;
+  celdas[i].el.focus({ preventScroll: false });
+}
+
+$("nuevo").addEventListener("click", nuevaPartida);
+$("nivel").addEventListener("change", nuevaPartida);
+$("modo").addEventListener("click", () => {
+  modoMarcar = !modoMarcar;
+  $("modo").setAttribute("aria-pressed", modoMarcar);
+});
+
+nuevaPartida();
+</script>
+</body>
+</html>
